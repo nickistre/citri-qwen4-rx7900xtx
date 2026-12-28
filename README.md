@@ -17,6 +17,11 @@
 5. **`$ref` and `anyOf` tool arguments read as JSON** (`feature/tool-args-schema-refs`, `7620fd8`, merged in `59e5e81`). A tool-call parameter was decoded as JSON only when its schema had a non-string `type`. Local `$ref`s (`#/$defs/...`, `#/definitions/...`) are now resolved, and an `anyOf`/`oneOf`/`allOf` branch with a non-string type also selects JSON, with the text kept if it doesn't parse. String-typed and typeless parameters still keep the text.
    - Why: Pydantic writes nested models as `{"$ref": "#/$defs/Model"}`; Paperless-ngx's AI suggestions got `tags` etc. back as JSON strings and failed validation ("Input should be a valid dictionary").
    - Tested with the CPU suite (69 runs, 0 failures; 3 GPU cases skipped) in llamacpp-amd's Ubuntu 24.04 / Ruby 3.2 builder.
+6. **Log of tool calls the model got wrong** (`feature/tool-call-log`, `4fbb793`, merged in `89a914b`). A call that cannot be parsed reaches the client as text, and nothing on the server showed it. The server now logs `citron: tool call: <problem>` for a malformed or unterminated call, an unknown function, an array or object argument that is not valid JSON, and a `<tool_call>` or `</tool_call>` outside of a call. The lines name the problem and the function, not the model's text. Replies are unchanged.
+   - Why: Hermes strips leaked `<tool_call>` tags before it stores a reply, so their rate could not be measured when comparing IQ3_XXS with IQ3_S.
+   - Tested with the CPU suite (70 runs, 0 failures; 3 GPU cases skipped) in llamacpp-amd's Ubuntu 24.04 / Ruby 3.2 builder.
+7. **4096-row prefill for GSQ-RCO IQ3_S** (`feature/iq3s-prefill-batch`, `0b58afa`, merged in `ad2c80f`). The wide prefill batch was limited to IQ3_XXS's `general.file_type` (23); IQ3_S (26) would have used 512 rows with DFlash2. Upstream later dropped the check for every model (`68baf34`), so this item goes away with the next upstream merge.
+   - Tested with the same CPU suite.
 
 ---
 
