@@ -46,6 +46,9 @@ class PromptCacheTest < Minitest::Test
     assert_equal 768, Citron::Qwen4.prefill_batch(32767,model:model)
     assert_equal 4096, Citron::Qwen4.prefill_batch(32768,model:model)
     assert_equal 4096, Citron::Qwen4.prefill_batch(262144,model:model,verifier:true)
+    model.metadata['general.file_type'] = 26
+    assert_equal 4096, Citron::Qwen4.prefill_batch(262144,model:model,verifier:true)
+    model.metadata['general.file_type'] = 23
     assert_equal 128, Citron::Qwen4.prefill_batch(65536,model:model,looped:true)
     meta['qwen4exp.expert_count'] = 128
     assert_equal 512, Citron::Qwen4.prefill_batch(65536,model:model,verifier:true)
