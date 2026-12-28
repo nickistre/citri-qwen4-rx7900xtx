@@ -148,20 +148,28 @@ module Citron
       end + tail
     end
 
+    # Returns nil when text is not a call to an offered function. Yields what
+    # is wrong with a call, without the model's text, for the server's log.
     def parse_call(text)
+      problem = lambda do |message|
+        yield message if block_given?
+        nil
+      end
       match = /\A\s*<function=([^>\n]+)>\s*(.*?)\s*<\/function>\s*\z/m.match(text)
-      return unless match && (properties = @schemas[match[1]])
+      return problem.('malformed function block') unless match
+      return problem.('unknown function') unless (properties = @schemas[match[1]])
       args = {}
       rest = match[2]
       until rest.empty?
         param = /\A<parameter=([^>\n]+)>\n?(.*?)\n?<\/parameter>\s*/m.match(rest)
-        return unless param
+        return problem.("#{match[1]}: malformed parameter block") unless param
         key, val = param.captures
         if json_value?(properties[key], @defs.fetch(match[1], {}))
           begin
             val = JSON.parse(val)
           rescue JSON::ParserError
             # Some schemas allow either strings or other JSON values.
+            problem.("#{match[1]}: argument #{key[0, 64].inspect} is not valid JSON") if val.match?(/\A\s*[\[{]/)
           end
         end
         args[key] = val

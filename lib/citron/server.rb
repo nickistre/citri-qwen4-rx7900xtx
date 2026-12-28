@@ -340,7 +340,7 @@ module Citron
           timings.record_token
           if call_bytes && id == @tool_end
             body = call_bytes.force_encoding('UTF-8').scrub
-            if (call = conversation.parse_call(body))
+            if (call = conversation.parse_call(body) { |problem| log_tool_call(problem) })
               yield :tool_calls, [call.merge(index: calls)]
               calls += 1
             else
@@ -359,9 +359,13 @@ module Citron
             thinking = false
             output = Output.new(stops, &emit)
           else
+            if (id == @tool_start || id == @tool_end) && conversation && !conversation.tools.empty?
+              log_tool_call("stray #{id == @tool_start ? '<tool_call>' : '</tool_call>'} in the #{thinking ? 'reasoning' : 'answer'}")
+            end
             throw :stop, 'stop' unless output.write(Vocab.piece(@vocab,id))
           end
         end
+        log_tool_call('unterminated call') if call_bytes
         throw :stop, 'stop' if call_bytes && !output.write('<tool_call>'.b + call_bytes)
         output.finish
         if timings.predicted_n == limit
@@ -375,5 +379,9 @@ module Citron
       [reason, {prompt_tokens: ids.size, prompt_tokens_details: {cached_tokens: @cache.cached_tokens},
                 completion_tokens: timings.predicted_n, total_tokens: ids.size + timings.predicted_n}]
     end
+
+    # One line for each tool call the model got wrong. The request's own line
+    # follows it, since requests run one at a time.
+    def log_tool_call(problem) = warn("citron: tool call: #{problem}")
   end
 end
