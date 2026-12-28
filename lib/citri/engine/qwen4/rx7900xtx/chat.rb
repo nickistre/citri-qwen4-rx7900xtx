@@ -247,9 +247,12 @@ class Citri::Engine::Qwen4::RX7900XTX
       args = {}
       rest = match[2]
       until rest.empty?
-        param = /\A<parameter=([^>\n]+)>\n?(.*?)\n?<\/parameter>\s*/m.match(rest)
+        param = /\A<parameter=([^>\n]+)>\n?/.match(rest)
         return unless param
-        key, val = param.captures
+        key = param[1]
+        close = value_end(param.post_match, properties.keys - args.keys - [key])
+        return unless close
+        val = close.pre_match.delete_suffix("\n")
         schema = properties[key]
         if schema.is_a?(Hash) && schema['type'] && schema['type'] != 'string'
           begin
@@ -259,12 +262,40 @@ class Citri::Engine::Qwen4::RX7900XTX
           end
         end
         args[key] = val
-        rest = param.post_match
+        rest = close.post_match.sub(/\A\s+/, '')
       end
       {id: "call_#{SecureRandom.hex(10)}", type: 'function', function: {name: match[1], arguments: JSON.generate(args)}}
     end
 
     private
+
+    # An opening tag, or a closing tag with what follows it: the next
+    # parameter's name (1) or the end of the call (2).
+    PARAMETER_TAG = %r{<parameter=[^>\n]+>|</parameter>(?=\s*(?:<parameter=([^>\n]+)>|(\z))|)}
+    private_constant :PARAMETER_TAG
+
+    # The match of the closing tag that ends a parameter's value, or nil. The
+    # model doesn't escape values, so a value may itself contain these tags,
+    # e.g. a file about tool calls. The value ends at a closing tag followed by
+    # another parameter or the end of the call, outside any pair of tags in the
+    # value. If the value's own tags don't pair up, it ends at the first such
+    # tag that leads to one of the unset parameters or the end, unless that
+    # parameter appears twice: then the call is ambiguous.
+    def value_end(text, unset)
+      depth = 0
+      ends = []
+      text.scan(PARAMETER_TAG) do
+        tag = Regexp.last_match
+        if tag[0] != '</parameter>'
+          depth += 1
+          next
+        end
+        return tag if depth.zero? && (tag[1] || tag[2])
+        ends << tag if tag[2] || unset.include?(tag[1])
+        depth -= 1 if depth.positive?
+      end
+      ends.first if ends.count { |tag| tag[1] == ends.first[1] } == 1
+    end
 
     def identifier?(s) = s.is_a?(String) && !s.empty? && !s.match?(/[<>\r\n]/)
 
