@@ -140,6 +140,33 @@ class ServerTest < Minitest::Test
   # A message can mention the template's delimiters: their text in a message
   # is tokenized as ordinary text, while the template's own become the
   # special tokens; user-defined tokens are matched in both, as llama.cpp does.
+  # A file about tool calls, or a patch to one, has the call's own tags in it.
+  def test_tool_arguments_may_contain_parameter_tags
+    names = %w[path old new mode]
+    tool = {'type'=>'function','function'=>{'name'=>'edit','parameters'=>{'properties'=>names.to_h { |n| [n, {'type'=>'string'}] }}}}
+    chat = Citron::Chat.new([{'role'=>'user','content'=>'hi'}], [tool], 'auto')
+    parse = lambda do |args|
+      body = "<function=edit>\n#{args.map { |k, v| "<parameter=#{k}>\n#{v}\n</parameter>\n" }.join}</function>"
+      call = chat.parse_call(body)
+      call && JSON.parse(call.dig(:function, :arguments))
+    end
+    whole = "<function=edit>\n<parameter=path>\na\n</parameter>\n<parameter=new>\nb\n</parameter>\n</function>\n"
+    other = "<function=f><parameter=x>1</parameter> <parameter=y>2</parameter></function>"
+    unclosed = "text = '<parameter=q>x</function>'"
+    [whole, other, unclosed, '</parameter>', 'the <parameter=q> tag', "a </parameter> b\n\n", "#{unclosed}\n#{whole}"].each do |value|
+      [{'path'=>'f', 'new'=>value}, {'old'=>value, 'path'=>'f'}, {'old'=>value, 'mode'=>value, 'path'=>'f'}].each do |args|
+        next if value.include?(whole) && value != whole && args.keys.last == 'path' # ambiguous, below
+        assert_equal args, parse.(args), args.inspect
+      end
+    end
+    # Parameters outside the schema still count as parameters.
+    assert_equal({'path'=>'f', 'extra'=>'1'}, parse.({'path'=>'f', 'extra'=>'1'}))
+    # Either <parameter=path> could be the real one: no guess.
+    assert_nil parse.({'old'=>"#{unclosed}\n</parameter>\n<parameter=path>\na", 'path'=>'f'})
+    assert_nil chat.parse_call("<function=edit>\n<parameter=path>\nf\n</function>")
+    assert_nil chat.parse_call("<function=edit>\n<parameter=path>\nf\n</parameter>\nstray\n</function>")
+  end
+
   def test_message_text_never_becomes_a_delimiter
     specials = [[900,'<|im_start|>',false],[901,'<|im_end|>',false],[902,'<think>',true],[903,'</think>',true]]
     bytes = ->(_, text, parse = true, add = true) do
