@@ -206,4 +206,48 @@ class ServerTest < Minitest::Test
     request({messages: [{role: 'user', content: 'Hi'}], seed: 7}, pieces: ['x']) { |_, s, _| seeds << s }
     assert_equal 7, seeds.last
   end
+
+  def test_tool_call_problems_are_logged_without_the_model_text
+    @server.instance_variable_set(:@tool_start, 0)
+    @server.instance_variable_set(:@tool_end, 2)
+    params = {properties: {list: {type: 'array'}, note: {type: 'string'}}}
+    data = {messages: [{role: 'user', content: 'Look it up.'}],
+            tools: [{type: 'function', function: {name: 'lookup', parameters: params}}]}
+    # The harness emits each piece's index as its token ID: 0 opens a call, 2 closes it.
+    log_of = lambda do |*pieces, **extra|
+      body = nil
+      _, log = capture_io { _, body = request(data.merge(extra), pieces: pieces) }
+      [log.lines.grep(/tool call:/).map { |l| l.strip.delete_prefix('citron: tool call: ') },
+       JSON.parse(body).dig('choices', 0, 'message')]
+    end
+    call = ->(name, args) { "<function=#{name}>\n#{args.map { |k, v| "<parameter=#{k}>\n#{v}\n</parameter>\n" }.join}</function>" }
+
+    logged, message = log_of.('', call.('lookup', list: '[1]', note: '{SECRET'), '')
+    assert_empty logged
+    assert_equal 'lookup', message.dig('tool_calls', 0, 'function', 'name')
+
+    logged, message = log_of.('', '<function>SECRET</function>', '')
+    assert_equal ['malformed function block'], logged
+    assert_equal '<tool_call><function>SECRET</function></tool_call>', message['content']
+
+    assert_equal ['unknown function'], log_of.('', call.('SECRET', {}), '').first
+    assert_equal ['lookup: malformed parameter block'],
+                 log_of.('', "<function=lookup>\n<parameter>SECRET</parameter>\n</function>", '').first
+
+    # Broken JSON still reaches the client as text, as before.
+    logged, message = log_of.('', call.('lookup', list: '[{"a": "SECRET"]'), '')
+    assert_equal ['lookup: argument "list" is not valid JSON'], logged
+    assert_equal({'list' => '[{"a": "SECRET"]'}, JSON.parse(message.dig('tool_calls', 0, 'function', 'arguments')))
+
+    assert_equal ['unterminated call'], log_of.('', '<function=lookup>SECRET').first
+    @server.instance_variable_set(:@tool_start, 9)
+    logged, message = log_of.('done', '', '</tool_call>')
+    assert_equal ['stray </tool_call> in the answer'], logged
+    assert_equal 'done</tool_call>', message['content']
+    assert_empty log_of.('done', '', '</tool_call>', tools: []).first
+
+    @server.instance_variable_set(:@tool_start, 0)
+    logged, = log_of.('<tool_call>', 'SECRET', '</tool_call>', reasoning_effort: 'high')
+    assert_equal ['stray <tool_call> in the reasoning', 'stray </tool_call> in the reasoning'], logged
+  end
 end
