@@ -22,6 +22,10 @@
    - Tested with the CPU suite (70 runs, 0 failures; 3 GPU cases skipped) in llamacpp-amd's Ubuntu 24.04 / Ruby 3.2 builder.
 7. **4096-row prefill for GSQ-RCO IQ3_S** (`feature/iq3s-prefill-batch`, `0b58afa`, merged in `ad2c80f`). The wide prefill batch was limited to IQ3_XXS's `general.file_type` (23); IQ3_S (26) would have used 512 rows with DFlash2. Upstream later dropped the check for every model (`68baf34`), so this item goes away with the next upstream merge.
    - Tested with the same CPU suite.
+8. **Tool arguments that contain parameter tags** (`feature/tool-args-markup`, `e8b6a28`, merged in `0bb1729`). A value ended at its first `</parameter>`, so a call whose value contains that tag, such as a file about tool calls, failed to parse and reached the client as raw text. A value now ends at a closing tag that is followed by another parameter or the end of the call and is not part of a pair of tags inside the value. If the call can be read two ways, it is still passed on as text.
+   - Why: the only source of leaked markup in llamacpp-amd's tool-call benchmark (`scripts/bench-tool-calls.py`): 29 of 390 replies with IQ3_XXS and 24 of 390 with IQ3_S.
+   - Side effect: text that the model puts between two parameters becomes part of the earlier value; such calls were rejected before.
+   - Tested with the CPU suite (71 runs, 0 failures; 3 GPU cases skipped) in llamacpp-amd's Ubuntu 24.04 / Ruby 3.2 builder. All 53 leaked calls from the benchmark parse with the file content intact, and 20,000 random calls without tags in their values parse as before, apart from those with text between parameters.
 
 ---
 
