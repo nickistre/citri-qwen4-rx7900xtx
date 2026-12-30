@@ -33,7 +33,11 @@ class Citri::Engine::Qwen4::RX7900XTX
       '--gpu-sessions N' => 'Sessions kept in GPU memory (default: as many as fit beside the image encoder)',
       '--cache-sessions N' => 'Deprecated, has no effect: --cache-size alone limits the prompt cache',
       '--cache-storage MODE' => 'Prompt cache storage: file or ram (default ram)',
-      '--cache-size MIB' => 'Prompt cache budget in MiB (default 4096)'
+      '--cache-size MIB' => 'Prompt cache budget in MiB (default 4096)',
+      '--cache-dir DIR' => 'Directory of the persistent prompt cache (default off)',
+      '--cache-disk MIB' => 'Persistent prompt cache limit in MiB, needs --cache-dir (default 0 = off, -1 = no limit)',
+      '--enable-cache-disk-shared' => 'Apply --cache-disk to every *.pcache-* file in --cache-dir, llama-server\'s included (default off)',
+      '--cache-min-checkpoints N' => 'Write a session to disk whole before --cache-size leaves it fewer than N checkpoints (default 1, -1 = all, 0 = never)'
     }
   end
 
@@ -44,7 +48,17 @@ class Citri::Engine::Qwen4::RX7900XTX
   def initialize(model: Models::DEFAULT, context_size: nil, gpu: nil, draft: nil, vision: nil, mmproj: nil, looped: nil, langfix: false, model_id: nil,
                  max_output_tokens: nil, seed: nil, reasoning: Sampling::DEFAULT_EFFORT, temperature: nil, reasoning_temperature: nil,
                  top_p: nil, top_k: nil, min_p: nil, presence_penalty: nil, repetition_penalty: nil, parallel: 1, gpu_sessions: nil,
-                 cache_sessions: nil, cache_storage: :ram, cache_size: 4096)
+                 cache_sessions: nil, cache_storage: :ram, cache_size: 4096,
+                 cache_dir: nil, cache_disk: 0, cache_disk_shared: false, cache_min_checkpoints: 1)
+    cache_disk = integer('cache-disk', cache_disk)
+    raise ArgumentError, 'cache-disk must be -1 or more' if cache_disk < -1
+    raise ArgumentError, '--cache-disk needs --cache-dir' if !cache_disk.zero? && !cache_dir
+    raise ArgumentError, 'cache-disk-shared must be enabled or disabled' unless [true, false].include?(cache_disk_shared)
+    cache_min_checkpoints = integer('cache-min-checkpoints', cache_min_checkpoints)
+    raise ArgumentError, 'cache-min-checkpoints must be -1 or more' if cache_min_checkpoints < -1
+    unless cache_disk.zero? || PromptCache.method_defined?(:open_disk)
+      raise ArgumentError, '--cache-disk needs a citri core with PromptCache#open_disk'
+    end
     explicit = !context_size.nil?
     requested = explicit ? integer('context-size', context_size) : DEFAULT_CONTEXT
     raise ArgumentError, 'context-size must be positive' unless requested.positive?
@@ -102,6 +116,12 @@ class Citri::Engine::Qwen4::RX7900XTX
       @images.close
       @images = nil
     end
+    return if cache_disk.zero?
+    # Image tokens stand for the image alone, so what the projector made of
+    # them is part of what the files depend on.
+    variant = "mmproj #{File.basename(mmproj)} #{File.size(mmproj)}" if mmproj
+    @cache.open_disk(cache_dir, stem: File.basename(@model.path, '.gguf'), limit_mib: cache_disk, shared: cache_disk_shared,
+                     min_checkpoints: cache_min_checkpoints, variant: variant)
   end
 
   DEFAULT_CONTEXT = 262_144
