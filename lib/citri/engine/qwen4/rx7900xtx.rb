@@ -188,7 +188,7 @@ class Citri::Engine::Qwen4::RX7900XTX
         timings.record_token
         if call_bytes && id == @tool_end
           body = call_bytes.force_encoding('UTF-8').scrub
-          if (call = conversation.parse_call(body))
+          if (call = conversation.parse_call(body) { |problem| log_tool_call(request, problem) })
             yield :tool_calls, [call.merge(index: calls)]
             calls += 1
           else
@@ -207,9 +207,13 @@ class Citri::Engine::Qwen4::RX7900XTX
           thinking = false
           output = Output.new(stops, &emit)
         else
+          if (id == @tool_start || id == @tool_end) && conversation && !conversation.tools.empty?
+            log_tool_call(request, "stray #{id == @tool_start ? '<tool_call>' : '</tool_call>'} in the #{thinking ? 'reasoning' : 'answer'}")
+          end
           throw :stop, 'stop' unless output.write(Vocab.piece(@vocab,id))
         end
       end
+      log_tool_call(request, 'unterminated call') if call_bytes
       throw :stop, 'stop' if call_bytes && !output.write('<tool_call>'.b + call_bytes)
       output.finish
       if timings.predicted_n == limit
@@ -223,6 +227,10 @@ class Citri::Engine::Qwen4::RX7900XTX
   end
 
   private
+
+  # One line for each tool call the model got wrong; the server adds the
+  # request to it.
+  def log_tool_call(request, problem) = request.errors.puts("tool call: #{problem}")
 
   # The tokens up to the end of the system messages that a chat starts with:
   # that of the template, with the effort and the tools, and the client's.
