@@ -37,6 +37,9 @@ class Citri::Engine::Qwen4::RX7900XTX
     }
   end
 
+  # OpenAI and llama-server reasoning_effort values without a Qwen4 level.
+  EFFORT_ALIASES = {'none'=>'off', 'minimal'=>'off', 'medium'=>'high'}.freeze
+
   attr_reader :model_id, :context_size, :default_seed, :max_output_tokens, :parallel
 
   # Options arrive as strings from the command line; Ruby callers may pass
@@ -155,7 +158,7 @@ class Citri::Engine::Qwen4::RX7900XTX
       raise ArgumentError, 'expected a chat_template_kwargs object' unless kwargs.is_a?(Hash)
       effort = @reasoning
       effort = kwargs['enable_thinking'] ? 'high' : 'off' if kwargs.key?('enable_thinking')
-      effort = data['reasoning_effort'] if data['reasoning_effort']
+      effort = EFFORT_ALIASES.fetch(data['reasoning_effort'], data['reasoning_effort']) if data['reasoning_effort']
     end
     sampling = Sampling.new(reasoning: effort, draft: @draft, **@sampling_options.merge(request.sampling))
     conversation = Chat.new(data['messages'], data.fetch('tools',[]), data.fetch('tool_choice','auto')) if request.chat

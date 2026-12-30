@@ -300,4 +300,16 @@ class ServerTest < Minitest::Test
     request({messages: [{role: 'user', content: 'Hi'}], seed: 7}, pieces: ['x']) { |_, s, _| seeds << s }
     assert_equal 7, seeds.last
   end
+
+  def test_openai_reasoning_effort_aliases
+    messages = [{role: 'user', content: 'Hi'}]
+    {'none'=>'content', 'minimal'=>'content', 'medium'=>'reasoning_content'}.each do |effort, field|
+      status, body = request({messages: messages, reasoning_effort: effort}, pieces: ['hello'])
+      assert_equal 200, status, "#{effort}: #{body}"
+      assert_equal 'hello', JSON.parse(body).dig('choices', 0, 'message', field), effort
+    end
+    status, body = request({messages: messages, reasoning_effort: 'max'})
+    assert_equal 400, status
+    assert_match(/unknown reasoning effort/, body)
+  end
 end
