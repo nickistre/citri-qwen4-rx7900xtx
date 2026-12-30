@@ -20,9 +20,16 @@ class Citri::Engine::Qwen4::RX7900XTX
     # the number of system messages at its beginning.
     attr_reader :images, :system_turns
 
+    # choice is an OpenAI tool_choice: "auto", "none", "required", or
+    # {"type": "function", "function": {"name": ...}}, which offers only that
+    # function and requires a call. The server enforces a required call by
+    # making the answer open with <tool_call> (see ForcedToken).
     def initialize(messages, tools, choice)
       raise ArgumentError, 'messages must be a nonempty array' unless messages.is_a?(Array) && !messages.empty?
-      raise ArgumentError, 'tool_choice must be auto or none' unless %w[auto none].include?(choice)
+      name = choice.dig('function', 'name') if choice.is_a?(Hash) && choice['type'] == 'function' && choice['function'].is_a?(Hash)
+      unless %w[auto none required].include?(choice) || identifier?(name)
+        raise ArgumentError, 'tool_choice must be auto, none, required or a function'
+      end
       raise ArgumentError, 'tools must be an array' unless tools.is_a?(Array)
       @messages = messages
       @tools = choice == 'none' ? [] : tools
@@ -33,7 +40,17 @@ class Citri::Engine::Qwen4::RX7900XTX
         raise ArgumentError, 'expected function parameters schema' unless params.is_a?(Hash) && params.fetch('properties',{}).is_a?(Hash)
         [f['name'],params.fetch('properties',{})]
       end
+      if name
+        raise ArgumentError, "tool_choice names an unknown function: #{name}" unless @schemas.key?(name)
+        @tools = @tools.select { |tool| tool['function']['name'] == name }
+        @schemas = @schemas.slice(name)
+      end
+      @required = choice == 'required' || !name.nil?
+      raise ArgumentError, 'tool_choice requires a call but no tools were given' if @required && @tools.empty?
     end
+
+    # Whether the request needs a function call (tool_choice).
+    def required? = @required
 
     def prompt(sampling)
       header = "<|im_start|>system\nReasoning effort is set to #{Sampling::DEFAULT_EFFORT}."

@@ -159,6 +159,7 @@ class Citri::Engine::Qwen4::RX7900XTX
     end
     sampling = Sampling.new(reasoning: effort, draft: @draft, **@sampling_options.merge(request.sampling))
     conversation = Chat.new(data['messages'], data.fetch('tools',[]), data.fetch('tool_choice','auto')) if request.chat
+    sampling = ForcedToken.new(sampling, @tool_start) if conversation&.required?
     text = request.chat ? conversation.prompt(sampling) : data['prompt']
     raise ArgumentError, 'expected a nonempty text prompt' unless text.is_a?(String) && !text.empty?
     return Prepared.new(Vocab.tokens(@vocab, text), sampling, nil, false, {}) unless request.chat
