@@ -300,4 +300,16 @@ class ServerTest < Minitest::Test
     request({messages: [{role: 'user', content: 'Hi'}], seed: 7}, pieces: ['x']) { |_, s, _| seeds << s }
     assert_equal 7, seeds.last
   end
+
+  def test_cache_disk_options_are_checked_before_loading_the_model
+    engine = Citri::Engine::Qwen4::RX7900XTX
+    {{cache_disk: '100'} => '--cache-disk needs --cache-dir',
+     {cache_disk: '-2', cache_dir: '.'} => 'cache-disk must be -1 or more',
+     {cache_disk: 'x', cache_dir: '.'} => 'cache-disk must be an integer',
+     {cache_min_checkpoints: '-2'} => 'cache-min-checkpoints must be -1 or more',
+     {cache_disk_shared: 'yes'} => 'cache-disk-shared must be enabled or disabled'}.each do |options, message|
+      error = assert_raises(ArgumentError) { engine.new(model: 'absent.gguf', **options) }
+      assert_equal message, error.message
+    end
+  end
 end

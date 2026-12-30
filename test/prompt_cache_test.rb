@@ -98,6 +98,40 @@ class PromptCacheTest < Minitest::Test
     end
   end
 
+  # The recurrent state and the K/V come back from a file as they were, in
+  # another cache.
+  def test_vulkan_restore_from_disk
+    path = ENV['CITRI_VULKAN_MODEL']
+    skip unless path && defined?(Citri::Engine::Qwen4::RX7900XTX::Compute::Context)
+    a = Array.new(69) { |i| 100+i }
+    [[:file,1],[:ram,1],[:ram,2]].each do |storage,gpu_sessions|
+      Dir.mktmpdir do |dir|
+        open = lambda do
+          c = Citri::Engine::Qwen4::RX7900XTX::PromptCache.new(Citri::Engine::Qwen4::RX7900XTX::GGUF.new(path),nil,4096,storage:storage,gpu_sessions:gpu_sessions)
+          c.allocate(@sampling)
+          c.open_disk(dir,stem:'test',limit_mib:-1)
+          c
+        end
+        c = open.call
+        assert_equal 0,warm(c,a)
+        target = c.instance_variable_get(:@target)
+        expected = [a.last,3].map { |id| target.step(id) }
+        assert_equal 0,warm(c,a.reverse)
+        c.close
+        assert_equal 2,Dir.children(dir).size
+        c = open.call
+        # First from a checkpoint in the middle, then from the end.
+        assert_equal a.size-1,warm(c,a+[3])
+        target = c.instance_variable_get(:@target)
+        c.send(:restore,a.size-1)
+        assert_equal expected,[a.last,3].map { |id| target.step(id) }
+        assert_equal a.size-1,warm(c,a.reverse)
+      ensure
+        c&.close
+      end
+    end
+  end
+
   # The default context shrinks to what fits; an explicit one doesn't.
   def test_context_is_planned_to_fit
     cache = Citri::Engine::Qwen4::RX7900XTX::PromptCache

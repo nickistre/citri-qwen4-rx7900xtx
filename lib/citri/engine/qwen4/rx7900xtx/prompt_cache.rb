@@ -245,6 +245,18 @@ class Citri::Engine::Qwen4::RX7900XTX
       end
     end
 
+    # At exit, the session's K/V may still be in main memory, after an image
+    # that failed. If it cannot come back, only the other sessions are saved.
+    def flush
+      begin
+        restore_text(nil)
+      rescue StandardError => e
+        warn "the session's K/V is lost: #{e.message}"
+        release_graph
+      end
+      super
+    end
+
     # Lets another request use the GPU, and goes on in the slot that this one
     # has then.
     def take_turns = @target.use(yield_generation)

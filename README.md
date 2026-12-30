@@ -77,6 +77,20 @@ The engine loads gufo-org's BF16 drafter as `llama-quantize --tensor-type 'selec
 
 Chat messages can include images as `image_url` parts with base64 data URLs. Citri encodes each image on the GPU with llama.cpp’s mtmd, which takes 1.3 GiB while it runs. When that much is not free and GPU memory holds one session, its K/V moves to main memory for the time.
 
+### Persistent Prompt Cache
+
+By default, sessions are lost when the server stops, and those that `--cache-size` has no room for are dropped. To keep them in files, give the cache a directory and a limit in MiB:
+
+```sh
+citri --engine Qwen4/RX7900XTX --listen --cache-dir /var/cache/citri --cache-disk 100000
+```
+
+A session goes to disk when `--cache-size` would drop it or leave it fewer than `--cache-min-checkpoints` checkpoints (default 1; `-1` keeps all, `0` never writes for this reason), when it is too large for `--cache-size`, and at exit, the one used last first. A later request that goes on with it, or shares its beginning, continues from the file. Allow for the time that writing takes when something stops the server with a timeout.
+
+Files are named `MODEL.citri.pcache-HASH-N`. The hash covers the model, the drafter, the projector, the adapter and `--enable-langfix`; files of the same model with another hash are deleted at start. `-1` means no limit; otherwise the files used least recently go first. With `--enable-cache-disk-shared`, the limit covers every `*.pcache-*` file in the directory, as llama-server's `--cache-disk-shared` does, and files with another hash stay.
+
+This needs the `main-custom` branch of the citri core fork.
+
 ### Fixing Language Mixtures
 
 Use `--enable-langfix` to reduce unintended language switching in the answer. Citri skips the correction inside `<think>…</think>`. [Qwen4 LangFix](https://github.com/yi-sudo/qwen4-langfix)
