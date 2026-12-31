@@ -124,7 +124,8 @@ class ServerTest < Minitest::Test
         raise Errno::EPIPE if writes == 2
         data.bytesize
       end
-      request.call(socket,progress,false)
+      # Since citri 0.2.4, the server gets the error of the write.
+      assert_raises(Errno::EPIPE) { request.call(socket,progress,false) }
       assert_equal 2,writes
       assert_same target,cache.instance_variable_get(:@target)
       assert_equal expected,complete.call(true)
