@@ -121,9 +121,8 @@ class PromptCacheTest < Minitest::Test
         assert_equal 2,Dir.children(dir).size
         c = open.call
         # First from a checkpoint in the middle, then from the end.
-        assert_equal a.size-1,warm(c,a+[3])
+        assert_equal a.size-1,warm(c,a)
         target = c.instance_variable_get(:@target)
-        c.send(:restore,a.size-1)
         assert_equal expected,[a.last,3].map { |id| target.step(id) }
         assert_equal a.size-1,warm(c,a.reverse)
       ensure
