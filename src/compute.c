@@ -1205,10 +1205,21 @@ static int run_sequence(Compute **groups, uint32_t count, const uint32_t *steps,
             cmds[total++] = *cmd;
         }
     }
-    VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = total, .pCommandBuffers = cmds};
     Compute *c = groups[0];
     VkResult rc = vkResetFences(c->device, 1, &c->done);
-    if (rc == VK_SUCCESS) rc = vkQueueSubmit(c->queue, 1, &submit, c->done);
+    // The kernel resets the GPU's ring when one submission takes too long (2 s
+    // by default in amdgpu), and the device is lost. A prompt batch takes over
+    // half of that at a large context, so work of other processes on the GPU
+    // can push it over the limit. Submit the groups of long runs one by one:
+    // the limit then applies to each. The barriers in the command buffers
+    // order them across submissions to the same queue.
+    uint32_t each = poll ? total : 1;
+    for (uint32_t i = 0; rc == VK_SUCCESS && i < total; i += each) {
+        VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = each, .pCommandBuffers = cmds + i};
+        rc = vkQueueSubmit(c->queue, 1, &submit, i + each == total ? c->done : VK_NULL_HANDLE);
+        // Don't leave the groups before it running when the caller cleans up.
+        if (rc != VK_SUCCESS && i) vkQueueWaitIdle(c->queue);
+    }
     return rc == VK_SUCCESS ? wait_run(c, poll) : rc;
 }
 
