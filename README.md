@@ -1,137 +1,141 @@
 ## About this branch
 
-`main-custom` is upstream `main` plus the items below. Each item lives on its own branch off `main` and is merged with `--no-ff`.
+`main-custom` is upstream `v0.2.2` plus the items below. Each item lives on its own branch off `v0.2.2` and is merged with `--no-ff`. It needs the `main-custom` branch of the [citri core](https://github.com/kazuho/citri) fork, for item 1. Up to `4a5dbbf` the branch was based on Citron, from before it became Citri; the port was made on `main-custom-citri` and replaced those files in one merge.
 
-1. **Persistent prompt cache** (`feature/prompt-cache-disk-tier`, `e882ce7`..`3b71070`, merged in `8e40916`). Adds `--cache-dir`, `--cache-disk`, `--cache-disk-shared` and `--cache-min-checkpoints`; see [Persistent Prompt Cache](#persistent-prompt-cache).
-   - Ported from llama.cpp-custom `main-upstream-custom`: `e4dc67433`, `e328460b8`, `983107ff3`, `e577c74e7` and `288767458`.
-   - Tested with the CPU suite on taki (61 runs, 0 failures) and the Vulkan suite on the RX 7900 XTX (0 failures, 0 skips).
-   - The 105k-token restore, restart, shared-limit and exit-flush results are in llamacpp-amd §46 (addendum).
-2. **OpenAI `reasoning_effort` aliases** (`feature/reasoning-effort-aliases`, `72ec87b`, merged in `e1ae5db`). `none` and `minimal` mean `off`, `medium` means `high` (the default effort), so clients and proxies that send OpenAI or llama-server values no longer get 400 "unknown reasoning effort". Other unknown values still return 400.
-   - Tested with the CPU suite (62 runs, 0 failures; 3 GPU cases skipped) in llamacpp-amd's Ubuntu 24.04 / Ruby 3.2 builder.
-3. **Tool JSON spaced like the template's `tojson`** (`feature/tool-json-spacing`, `1e8eeda`, merged in `0261fff`). Tool schemas in the system prompt, and non-string arguments of earlier tool calls, are written the way llama.cpp and Hugging Face render the GGUF template's `tojson` (Python `json.dumps`: `", "` and `": "`, non-ASCII kept) instead of compact JSON. Tool-call arguments in responses stay compact.
+Tested on an RX 7900 XTX with GSQ-RCO IQ3_S in llamacpp-amd's image (2026-12-30): the whole suite with its GPU cases (57 runs, 0 failures), sessions restored from disk after evictions and restarts, the same greedy text with and without DFlash2 on 4 prompts, and prompts of up to 514K tokens in a 512K context.
+
+1. **Persistent prompt cache** (`feature/citri-prompt-cache-disk-tier`, `9dd80c7`, merged in `04a4463` and `8d59f19`). Adds `--cache-dir`, `--cache-disk`, `--enable-cache-disk-shared` and `--cache-min-checkpoints`; see [Persistent Prompt Cache](#persistent-prompt-cache).
+   - Rewritten for Citri: the prompt cache is in the core now, and so is the disk tier. This branch has the options.
+   - Unlike before, sessions with images go to disk too, since image tokens now come from the image's digest, and a session can be continued from any of its checkpoints without losing its file.
+   - Files of the old tier (`*.citron.pcache-*`) are not read.
+2. **OpenAI `reasoning_effort` aliases** (`feature/citri-reasoning-effort-aliases`, `0efede6`, merged in `d28319c`). `none` and `minimal` mean `off`, `medium` means `high` (the default effort), so clients and proxies that send OpenAI or llama-server values no longer get 400 "unknown reasoning effort". Other unknown values still return 400.
+3. **Tool JSON spaced like the template's `tojson`** (`feature/citri-tool-json-spacing`, `3bea45a`, merged in `4b5ff09`). Tool schemas in the system prompt, and non-string arguments of earlier tool calls, are written the way llama.cpp and Hugging Face render the GGUF template's `tojson` (Python `json.dumps`: `", "` and `": "`, non-ASCII kept) instead of compact JSON. Tool-call arguments in responses stay compact.
    - Why: with reasoning off and no system message, Qwen4 denied having tools with compact JSON (0/4 calls on taki; llama-server on the same GGUF 6/6). A raw-prompt A/B went from 1/3 to 3/3 with the spacing.
-   - Tested with the CPU suite (63 runs, 0 failures; 3 GPU cases skipped); the new test checks the prompt against llama.cpp's `/apply-template` output.
-4. **`tool_choice` `required` and named functions** (`feature/tool-choice-required`, `f4d7adb`, merged in `0335293`). `tool_choice` also accepts `"required"` and `{"type": "function", "function": {"name": ...}}`; a named function is the only tool offered. Either form makes the answer open with `<tool_call>`: reasoning runs as usual, then the first answer token is forced (DFlash2 verification rejects any other draft). Unknown values, unknown names and a required call without tools still return 400.
+4. **`tool_choice` `required` and named functions** (`feature/citri-tool-choice-required`, `4d8a96c`, merged in `17a825e`). `tool_choice` also accepts `"required"` and `{"type": "function", "function": {"name": ...}}`; a named function is the only tool offered. Either form makes the answer open with `<tool_call>`: reasoning runs as usual, then the first answer token is forced (DFlash2 verification rejects any other draft). Unknown values, unknown names and a required call without tools still return 400.
    - Why: llama_index sends `required` (Paperless-ngx AI suggestions use `tool_required=True`), and citron's 400 "tool_choice must be auto or none" surfaced as a Paperless 500.
-   - Tested with the CPU suite (68 runs, 0 failures; 3 GPU cases skipped) in llamacpp-amd's Ubuntu 24.04 / Ruby 3.2 builder.
-5. **`$ref` and `anyOf` tool arguments read as JSON** (`feature/tool-args-schema-refs`, `7620fd8`, merged in `59e5e81`). A tool-call parameter was decoded as JSON only when its schema had a non-string `type`. Local `$ref`s (`#/$defs/...`, `#/definitions/...`) are now resolved, and an `anyOf`/`oneOf`/`allOf` branch with a non-string type also selects JSON, with the text kept if it doesn't parse. String-typed and typeless parameters still keep the text.
+5. **`$ref` and `anyOf` tool arguments read as JSON** (`feature/citri-tool-args-schema-refs`, `a93a653`, merged in `7117e3d`). A tool-call parameter was decoded as JSON only when its schema had a non-string `type`. Local `$ref`s (`#/$defs/...`, `#/definitions/...`) are now resolved, and an `anyOf`/`oneOf`/`allOf` branch with a non-string type also selects JSON, with the text kept if it doesn't parse. String-typed and typeless parameters still keep the text.
    - Why: Pydantic writes nested models as `{"$ref": "#/$defs/Model"}`; Paperless-ngx's AI suggestions got `tags` etc. back as JSON strings and failed validation ("Input should be a valid dictionary").
-   - Tested with the CPU suite (69 runs, 0 failures; 3 GPU cases skipped) in llamacpp-amd's Ubuntu 24.04 / Ruby 3.2 builder.
-6. **Log of tool calls the model got wrong** (`feature/tool-call-log`, `4fbb793`, merged in `89a914b`). A call that cannot be parsed reaches the client as text, and nothing on the server showed it. The server now logs `citron: tool call: <problem>` for a malformed or unterminated call, an unknown function, an array or object argument that is not valid JSON, and a `<tool_call>` or `</tool_call>` outside of a call. The lines name the problem and the function, not the model's text. Replies are unchanged.
+6. **Log of tool calls the model got wrong** (`feature/citri-tool-call-log`, `8d83dc2`, merged in `4d857b0`). A call that cannot be parsed reaches the client as text, and nothing on the server showed it. The server now logs `POST /v1/chat/completions: tool call: <problem>` for a malformed or unterminated call, an unknown function, an array or object argument that is not valid JSON, and a `<tool_call>` or `</tool_call>` outside of a call. The lines name the problem and the function, not the model's text. Replies are unchanged.
    - Why: Hermes strips leaked `<tool_call>` tags before it stores a reply, so their rate could not be measured when comparing IQ3_XXS with IQ3_S.
-   - Tested with the CPU suite (70 runs, 0 failures; 3 GPU cases skipped) in llamacpp-amd's Ubuntu 24.04 / Ruby 3.2 builder.
-7. **4096-row prefill for GSQ-RCO IQ3_S** (`feature/iq3s-prefill-batch`, `0b58afa`, merged in `ad2c80f`). The wide prefill batch was limited to IQ3_XXS's `general.file_type` (23); IQ3_S (26) would have used 512 rows with DFlash2. Upstream later dropped the check for every model (`68baf34`), so this item goes away with the next upstream merge.
-   - Tested with the same CPU suite.
-8. **Tool arguments that contain parameter tags** (`feature/tool-args-markup`, `e8b6a28`, merged in `0bb1729`). A value ended at its first `</parameter>`, so a call whose value contains that tag, such as a file about tool calls, failed to parse and reached the client as raw text. A value now ends at a closing tag that is followed by another parameter or the end of the call and is not part of a pair of tags inside the value. If the call can be read two ways, it is still passed on as text.
+7. **Tool arguments that contain parameter tags** (`feature/citri-tool-args-markup`, `11c4981`, merged in `fc0cf51`). A value ended at its first `</parameter>`, so a call whose value contains that tag, such as a file about tool calls, failed to parse and reached the client as raw text. A value now ends at a closing tag that is followed by another parameter or the end of the call and is not part of a pair of tags inside the value. If the call can be read two ways, it is still passed on as text.
    - Why: the only source of leaked markup in llamacpp-amd's tool-call benchmark (`scripts/bench-tool-calls.py`): 29 of 390 replies with IQ3_XXS and 24 of 390 with IQ3_S.
    - Side effect: text that the model puts between two parameters becomes part of the earlier value; such calls were rejected before.
-   - Tested with the CPU suite (71 runs, 0 failures; 3 GPU cases skipped) in llamacpp-amd's Ubuntu 24.04 / Ruby 3.2 builder. All 53 leaked calls from the benchmark parse with the file content intact, and 20,000 random calls without tags in their values parse as before, apart from those with text between parameters.
+
+8. **Disconnect test for core 0.2.4** (`feature/citri-core-0.2.4-disconnect-test`, `fed9480`, merged in `c9cf588`). The core now raises the error of a failed write, and the test expects it. The engine is unchanged.
+
+The 4096-row prefill for GSQ-RCO IQ3_S (item 7 before the port) is gone: upstream uses it for every model since `68baf34`.
 
 ---
 
-**Ports to other hardware, including macOS, are available; see the [wiki](https://github.com/kazuho/citron/wiki).**
+**Citron has become [Citri](https://github.com/kazuho/citri): a runtime, and engines that each run one model on one kind of hardware, distributed as RubyGems. This repository, Citron's original home, now maintains the engine for Qwen4 on the Radeon RX 7900 XTX (`Qwen4/RX7900XTX`). See [#29](https://github.com/kazuho/citri-qwen4-rx7900xtx/issues/29) for the migration.**
 
-# Citron
+**Engines for other hardware, including macOS, are listed on the [Citri wiki](https://github.com/kazuho/citri/wiki).**
 
-Citron is a Ruby inference engine designed for long contexts and agentic work on a single Radeon RX 7900 XTX. It targets Qwen4-35B-A3B in the GSQ-RCO-IQ3_XXS quantization and defaults to a **256K-token context** (262,144 tokens shared by the prompt and response). Other RDNA3 cards are supported, provided that they have enough memory.
+# Citri for Qwen4 on RX 7900 XTX
 
-At commit `595609a`, Citron achieved the following throughput (tokens/s) with 65,024-token prompts in its default 256K window.
+This engine is designed for long contexts and agentic work on a single Radeon RX 7900 XTX. It targets Qwen4-35B-A3B in the GSQ-RCO-IQ3_XXS quantization and defaults to a **256K-token context** (262,144 tokens shared by the prompt and response). Other RDNA3 cards are supported, provided that they have enough memory.
+
+The table below shows the throughput in tokens/s with [Strata's frozen 65,024-token prompts](benchmark.md#iq3_xxs-with-65024-input-tokens-in-a-256k-window) in the default 256K window.
 
 | Workload | Prefill | Decode | Prefill (DFlash2) | Decode (DFlash2) |
 | --- | ---: | ---: | ---: | ---: |
-| English | 4,568.3 | 178.02 | 4,565.9 | 232.34 |
-| Python | 4,571.2 | 170.48 | 4,567.3 | 304.16 |
+| English | 4,568.1 | 197.46 | 4,571.6 | 230.70 |
+| Python | 4,565.9 | 197.62 | 4,574.9 | 362.63 |
 
-[Benchmark details, near-full-window results, comparisons with llama.cpp and Strata, and reproduction commands](benchmark.md)
+[Benchmarks](benchmark.md#iq3_xxs-with-65024-input-tokens-in-a-256k-window) · [Near-full window](benchmark.md#iq3_xxs-with-261673-input-tokens-in-a-256k-window) · [llama.cpp and Strata](benchmark.md#q4-and-iq3-against-llamacpp-and-strata-at-64k) · [Reproduction](benchmark.md#reproduce-the-iq3_xxs-results)
 
-## Build
+This repository is the `Qwen4/RX7900XTX` engine of Citri. The `citri` command, its OpenAI-compatible server and the chat UI come from the [citri core repository](https://github.com/kazuho/citri).
 
-Install Ruby and its development headers, Rake, CMake, GNU Make, C and C++ compilers with OpenMP, Vulkan headers and loader, `glslc`, SPIR-V Tools, Git LFS, and `unzip`. The chat UI also requires the Ruby `webrick` gem.
+## Install Using Gem
 
-From the checkout, build Citron with the following commands:
+Installing the gem builds the engine. It needs Ruby 3.2 or later with its development headers, Git and Git LFS, CMake, GNU Make, C and C++ compilers with OpenMP, Vulkan headers and loader, `glslc` from shaderc 2025.2 or later, SPIR-V Headers, SPIR-V Tools and `unzip`.
 
 ```sh
+gem install citri-qwen4-rx7900xtx
+citri --engine Qwen4/RX7900XTX --listen
+```
+
+The gem brings in the `citri` gem and fetches the llama.cpp and LangFix commits it pins. `citri` then serves the OpenAI-compatible endpoint at `http://127.0.0.1:8080/v1` and the chat UI at `http://127.0.0.1:8080/`.
+
+The first start downloads the following into the Hugging Face cache. Later starts reuse them, also offline.
+
+| Download | From |
+| --- | --- |
+| GSQ-RCO IQ3_XXS model (15.5 GB) and its shared Q8_0 n-gram table (21.8 GB) | [ISTA-DASLab](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) |
+| DFlash2 drafter (BF16, 0.8 GB), gufo-org's conversion of [RadixArk's](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) | [gufo-org](https://huggingface.co/gufo-org/Qwen4-35B-A3B-DFlash2-GGUF) |
+| Vision projector (BF16, 0.9 GB) | [ISTA-DASLab](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) |
+
+On an RX 7900 XTX, the server keeps two sessions of up to 262,144 tokens in GPU memory by default and uses 19.9 GiB after startup, and about 0.9 GiB more once it has encoded an image. Other sessions move to main memory.
+
+The main options are:
+
+- `-m MODEL`: the model to run. `ista:iq3xxs` is the default, and `ista:q4ks` is the Q4_K_S model (20.9 GB). A path runs a local GGUF: pass its first shard, and the engine finds the second in the same directory. [Unsloth's UD-IQ4_XS and UD-Q4_K_M files](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) are also supported.
+- `--listen [HOST:]PORT`: listen on another address. Without `--listen`, `citri` answers one prompt from stdin; the answer goes to stdout and the reasoning to stderr.
+- `--context-size N`: the longest session, in tokens (default 262,144, or less to fit in GPU memory).
+- `--parallel N`: answer up to N requests at a time, in turns of about a second (default 1).
+- `--gpu-sessions N`: keep N sessions in GPU memory (default: as many as fit beside the image encoder). With 1, the server uses 17.1 GiB.
+- `--cache-size MIB`: main memory for the other sessions (default 4,096).
+- `--draft FILE`, `--mmproj FILE`: use a local drafter or vision projector.
+- `--disable-draft`, `--disable-vision`: run without speculative decoding or image input.
+- `--reasoning off|low|high|xhigh`: the reasoning effort (default `high`). Sampling follows the [defaults recommended by Unsloth](https://unsloth.ai/docs/jp/moderu/qwen4), including temperature 1.0 with reasoning on and 0.7 with reasoning off.
+
+`citri --engine Qwen4/RX7900XTX --help` lists all options.
+
+## Building Manually
+
+Build from a checkout with the tools above and Rake, using the `citri` gem for the command and the chat UI:
+
+```sh
+gem install citri
+git clone https://github.com/kazuho/citri-qwen4-rx7900xtx.git
+cd citri-qwen4-rx7900xtx
 git submodule update --init
 rake
+citri -I lib --engine Qwen4/RX7900XTX --listen
 ```
 
-We recommend using the GSQ-RCO models from [ISTA-DASLab](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF). Save them with the names below:
+`-I lib` adds this checkout to the launcher's load path. `rake test` runs the tests; with Minitest 6, first run `gem install minitest minitest-mock`. `bin/citri-engine` runs one generation in this engine directly and reports its timings, for benchmarks and profiling; it accepts the same model and sampling options, and `--raw-prompt` completes stdin verbatim. `rake gem` builds the gem from the checkout.
 
-| Download | Save as |
-| --- | --- |
-| [IQ3_XXS model (15.5 GB)](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf) | `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf` |
-| [Shared Q8_0 n-gram table (21.8 GB)](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf) | `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf` |
-
-Citron also supports [Unsloth's UD-IQ4_XS or UD-Q4_K_M files](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF).
-
-## Using Citron
-
-Start the OpenAI-compatible endpoint at `http://127.0.0.1:8080/v1`. Pass the first shard with `--model`; Citron finds the second shard in the same directory.
-
-```sh
-bin/citron --listen --model /path/to/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf
-```
-
-Use that base URL in your client. Get the model ID from `GET /v1/models` and send messages to `POST /v1/chat/completions`. For browser access, open the [bundled chat UI](http://127.0.0.1:8080/).
-
-To listen on another port, use `--listen 9000`. A port alone binds to loopback. Use `--listen HOST:PORT` to choose an address. The API accepts requests without authentication.
-
-Reasoning defaults to `high`. Use `--reasoning off|low|high|xhigh` to change it. Both decoders use the [sampling defaults recommended by Unsloth](https://unsloth.ai/docs/jp/moderu/qwen4), including temperature 1.0 with reasoning on and 0.7 with reasoning off. See `bin/citron --help` for all options.
+## Features
 
 ### DFlash2 Drafter
 
-For speculative decoding, download gufo-org’s BF16 GGUF conversion of RadixArk’s Qwen4-35B-A3B drafter. [Download the BF16 GGUF](https://huggingface.co/gufo-org/Qwen4-35B-A3B-DFlash2-GGUF/resolve/66d7eb473e4a26ce6331e7cf78a2551b439e341a/Qwen4-35B-A3B-DFlash2-BF16.gguf) · [Original RadixArk checkpoint](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)
-
-From the download directory, use llama.cpp’s `llama-quantize` to convert the drafter to Q8_0 while keeping its selector tables in BF16.
-
-```sh
-draft_gguf="$PWD/Qwen4-35B-A3B-DFlash2-Q8_0.gguf"
-llama-quantize --tensor-type 'selector_.*=bf16' Qwen4-35B-A3B-DFlash2-BF16.gguf "$draft_gguf" q8_0
-```
-
-Add `--draft "$draft_gguf"` to the `bin/citron` command to enable DFlash2.
+The engine loads gufo-org's BF16 drafter as `llama-quantize --tensor-type 'selector_.*=bf16' … q8_0` would convert it, with its matrices in Q8_0 and its selector tables in BF16, so no conversion step is needed. A local drafter can be in either format.
 
 ### Images
 
-To accept images, download the [vision projector (903 MB)](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/mmproj-Qwen4-35B-A3B-BF16.gguf) and pass its path with `--mmproj /path/to/mmproj-Qwen4-35B-A3B-BF16.gguf`. Chat messages can then include images as `image_url` parts with base64 data URLs. Citron encodes each image on the CPU with llama.cpp’s mtmd, which maps the projector (about 0.9 GB) from the file, so the system can reclaim its pages between images.
+Chat messages can include images as `image_url` parts with base64 data URLs. Citri encodes each image on the GPU with llama.cpp’s mtmd, which takes 1.3 GiB while it runs. When that much is not free and GPU memory holds one session, its K/V moves to main memory for the time.
 
 ### Persistent Prompt Cache
 
-By default, cached sessions live within `--cache-size` and `--cache-sessions` and are lost when the server stops. To keep them on disk, give the cache a directory and a size limit in MiB:
+By default, sessions are lost when the server stops, and those that `--cache-size` has no room for are dropped. To keep them in files, give the cache a directory and a limit in MiB:
 
 ```sh
-bin/citron --listen --model ... --cache-dir /var/cache/citron --cache-disk 100000
+citri --engine Qwen4/RX7900XTX --listen --cache-dir /var/cache/citri --cache-disk 100000
 ```
 
-Citron writes a session to disk when it is evicted from the in-memory cache, when it is too large for `--cache-size`, and when `--cache-size` would keep fewer than `--cache-min-checkpoints` of its checkpoints (default 1; `-1` keeps all, `0` never writes for this reason). At exit, it writes every cached session, newest first, so a stop timeout that cuts the flush short loses only the oldest. A later request with the same `prompt_cache_key`, or an unkeyed prompt that extends a saved one, restores the session from disk, also after a restart. Sessions with images stay in memory, because their token IDs refer to the running encoder.
+A session goes to disk when `--cache-size` would drop it or leave it fewer than `--cache-min-checkpoints` checkpoints (default 1; `-1` keeps all, `0` never writes for this reason), when it is too large for `--cache-size`, and at exit, the one used last first. A later request that goes on with it, or shares its beginning, continues from the file. Allow for the time that writing takes when something stops the server with a timeout.
 
-Each file is written to a temporary name, synced and renamed, so an interrupted write never looks complete. File names include a hash of the model shards (path, size and modification time), the drafter, projector and adapter, the context size and `--langfix`. At startup, Citron deletes its files that don't match. When the limit is reached, it removes the least recently used sessions; `-1` means no limit.
+Files are named `MODEL.citri.pcache-HASH-N`. The hash covers the model, the drafter, the projector, the adapter and `--enable-langfix`; files of the same model with another hash are deleted at start. `-1` means no limit; otherwise the files used least recently go first. With `--enable-cache-disk-shared`, the limit covers every `*.pcache-*` file in the directory, as llama-server's `--cache-disk-shared` does, and files with another hash stay.
 
-With `--cache-disk-shared`, the limit covers every `*.pcache-*` file in the directory, oldest first, including other Citron settings and llama-server’s entries. Citron then keeps files of other settings instead of deleting them. This matches llama-server’s `--cache-disk-shared`, so both servers can share one directory and one limit.
+This needs the `main-custom` branch of the citri core fork.
 
 ### Fixing Language Mixtures
 
-Use `--langfix` to reduce unintended language switching in the answer. Citron skips the correction inside `<think>…</think>`. [Qwen4 LangFix](https://github.com/yi-sudo/qwen4-langfix)
+Use `--enable-langfix` to reduce unintended language switching in the answer. Citri skips the correction inside `<think>…</think>`. [Qwen4 LangFix](https://github.com/yi-sudo/qwen4-langfix)
 
 ### Raising the Reasoning Temperature
+
 [@raspy135 reported](https://x.com/raspy135/status/2129447779777015836) that a higher temperature during reasoning improved Qwen4’s scores on GPQA Diamond and AIME 2024. Try `--reasoning-temperature 0.9 --temperature 0.6`.
 
 ### Three-pass Adapter
 
-Download Jason Titus’s [three-pass adapter](https://huggingface.co/sliderforthewin/Looped-Qwen4-35B-A3B/resolve/1574631bdf25566d969a65292cc41234da4228c8/mlx/default_t3/loop_adapter_mlx.safetensors) and pass its path with `--looped /path/to/loop_adapter_mlx.safetensors`. Add `--draft "$draft_gguf"` to use DFlash2 with the three-pass target.
-
-### Command-line Mode
-
-Without `--listen`, Citron reads a prompt from stdin and writes its response to stdout.
-
-```sh
-echo 'What is the purpose of HTTP caching?' | bin/citron --model /path/to/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf
-```
+Download Jason Titus’s [three-pass adapter](https://huggingface.co/sliderforthewin/Looped-Qwen4-35B-A3B/resolve/1574631bdf25566d969a65292cc41234da4228c8/mlx/default_t3/loop_adapter_mlx.safetensors) and pass its path with `--looped /path/to/loop_adapter_mlx.safetensors`. DFlash2 works with the three-pass target as well.
 
 ## Frequently Asked Questions
 
 ### Any plan to support other models or video cards?
 
-No. But you can fork the repository and have an AI agent adjust the code. Forks are listed on the [wiki](https://github.com/kazuho/citron/wiki).
+No. But you can fork the repository and have an AI agent adjust the code. Forks are listed on the [Citri wiki](https://github.com/kazuho/citri/wiki).
 
-Citron takes a minimalist approach. It is easy for the agents to vibe code support for new models or GLSL shaders optimized for each deployment.
+Citri takes a minimalist approach. It is easy for the agents to vibe code support for new models or GLSL shaders optimized for each deployment.
