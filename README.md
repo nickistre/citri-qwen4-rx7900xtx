@@ -1,10 +1,10 @@
 ## About this branch
 
-`main-custom-citri` is upstream `v0.2.2` plus the items below. Each item lives on its own branch off `v0.2.2` and is merged with `--no-ff`. It ports `main-custom`, which is based on Citron from before it became Citri. It needs the `main-custom` branch of the [citri core](https://github.com/kazuho/citri) fork, for item 1.
+`main-custom` is upstream `v0.2.2` plus the items below. Each item lives on its own branch off `v0.2.2` and is merged with `--no-ff`. It needs the `main-custom` branch of the [citri core](https://github.com/kazuho/citri) fork, for item 1. Up to `4a5dbbf` the branch was based on Citron, from before it became Citri; the port was made on `main-custom-citri` and replaced those files in one merge.
 
-Tested so far with the CPU suite only (57 runs, 0 failures; 4 GPU cases skipped) in llamacpp-amd's Ubuntu 24.04 / Ruby 3.2 builder. Not yet run on a GPU.
+Tested on an RX 7900 XTX with GSQ-RCO IQ3_S in llamacpp-amd's image (2026-12-30): the whole suite with its GPU cases (57 runs, 0 failures), sessions restored from disk after evictions and restarts, the same greedy text with and without DFlash2 on 4 prompts, and prompts of up to 514K tokens in a 512K context.
 
-1. **Persistent prompt cache** (`feature/citri-prompt-cache-disk-tier`, `56f345c`, merged in `04a4463`). Adds `--cache-dir`, `--cache-disk`, `--enable-cache-disk-shared` and `--cache-min-checkpoints`; see [Persistent Prompt Cache](#persistent-prompt-cache).
+1. **Persistent prompt cache** (`feature/citri-prompt-cache-disk-tier`, `9dd80c7`, merged in `04a4463` and `8d59f19`). Adds `--cache-dir`, `--cache-disk`, `--enable-cache-disk-shared` and `--cache-min-checkpoints`; see [Persistent Prompt Cache](#persistent-prompt-cache).
    - Rewritten for Citri: the prompt cache is in the core now, and so is the disk tier. This branch has the options.
    - Unlike before, sessions with images go to disk too, since image tokens now come from the image's digest, and a session can be continued from any of its checkpoints without losing its file.
    - Files of the old tier (`*.citron.pcache-*`) are not read.
@@ -21,7 +21,9 @@ Tested so far with the CPU suite only (57 runs, 0 failures; 4 GPU cases skipped)
    - Why: the only source of leaked markup in llamacpp-amd's tool-call benchmark (`scripts/bench-tool-calls.py`): 29 of 390 replies with IQ3_XXS and 24 of 390 with IQ3_S.
    - Side effect: text that the model puts between two parameters becomes part of the earlier value; such calls were rejected before.
 
-The 4096-row prefill for GSQ-RCO IQ3_S (item 7 of `main-custom`) is gone: upstream uses it for every model since `68baf34`.
+8. **Disconnect test for core 0.2.4** (`feature/citri-core-0.2.4-disconnect-test`, `fed9480`, merged in `c9cf588`). The core now raises the error of a failed write, and the test expects it. The engine is unchanged.
+
+The 4096-row prefill for GSQ-RCO IQ3_S (item 7 before the port) is gone: upstream uses it for every model since `68baf34`.
 
 ---
 
