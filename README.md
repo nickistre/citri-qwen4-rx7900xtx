@@ -22,6 +22,9 @@ Tested on an RX 7900 XTX with GSQ-RCO IQ3_S in llamacpp-amd's image (2026-12-30)
    - Side effect: text that the model puts between two parameters becomes part of the earlier value; such calls were rejected before.
 
 8. **Disconnect test for core 0.2.4** (`feature/citri-core-0.2.4-disconnect-test`, `fed9480`, merged in `c9cf588`). The core now raises the error of a failed write, and the test expects it. The engine is unchanged.
+9. **Prompt batches in shorter GPU submissions** (`feature/citri-split-prompt-submits`, `c55c99d`, merged in `956ae70`). A prompt batch went to the GPU as one submission. It is now one per group of 8 layers, so that amdgpu's limit of 2 s applies to each.
+   - Why: with an embedding model busy on the same card, prompts of about 500K tokens failed with "Vulkan returned -4" after `ring gfx_0.0.0 timeout` in the kernel log.
+   - Tested on taki: two such prompts with embeddings running throughout, no timeout; the GPU suite; the same greedy text as before on 4 prompts; the same speed.
 
 The 4096-row prefill for GSQ-RCO IQ3_S (item 7 before the port) is gone: upstream uses it for every model since `68baf34`.
 
